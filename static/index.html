@@ -869,6 +869,7 @@ function updateWakeBtn(on){
     else  { btn.textContent='☀️ إبقاء'; btn.classList.remove('active'); }
 }
 
+
 async function toggleWake(){
     if(!('wakeLock' in navigator)){ alert('⚠️ غير مدعوم في هذا المتصفح'); return; }
     if(wakeWanted){
@@ -917,6 +918,7 @@ if(wakeWanted){
         else tryWakeLoop();
     });
 }
+
 
 // ============ النوافذ ============
 function openModal(id){
