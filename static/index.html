@@ -593,6 +593,7 @@ td{padding:10px 12px;text-align:center;border-bottom:1px solid var(--bd);font-si
 </div>
 </div>
 </div>
+
 <script>
 const APP_VERSION='v3.0';
 const SURAHS=["الفاتحة","البقرة","آل عمران","النساء","المائدة","الأنعام","الأعراف","الأنفال","التوبة","يونس","هود","يوسف","الرعد","إبراهيم","الحجر","النحل","الإسراء","الكهف","مريم","طه","الأنبياء","الحج","المؤمنون","النور","الفرقان","الشعراء","النمل","القصص","العنكبوت","الروم","لقمان","السجدة","الأحزاب","سبأ","فاطر","يس","الصافات","ص","الزمر","غافر","فصلت","الشورى","الزخرف","الدخان","الجاثية","الأحقاف","محمد","الفتح","الحجرات","ق","الذاريات","الطور","النجم","القمر","الرحمن","الواقعة","الحديد","المجادلة","الحشر","الممتحنة","الصف","الجمعة","المنافقون","التغابن","الطلاق","التحريم","الملك","القلم","الحاقة","المعارج","نوح","الجن","المزمل","المدثر","القيامة","الإنسان","المرسلات","النبأ","النازعات","عبس","التكوير","الانفطار","المطففين","الانشقاق","البروج","الطارق","الأعلى","الغاشية","الفجر","البلد","الشمس","الليل","الضحى","الشرح","التين","العلق","القدر","البينة","الزلزلة","العاديات","القارعة","التكاثر","العصر","الهمزة","الفيل","قريش","الماعون","الكوثر","الكافرون","النصر","المسد","الإخلاص","الفلق","الناس"];
@@ -829,35 +830,93 @@ const fab=document.getElementById('fab');if(!fab)return;
 if(window.scrollY>200||locked)fab.classList.add('visible');else fab.classList.remove('visible');
 });
 
-// ============ إبقاء الشاشة مضيئة ============
+// ============ إبقاء الشاشة مضيئة (محسّن) ============
 async function reqWake(){
-if(!('wakeLock' in navigator))return false;
-try{wakeLock=await navigator.wakeLock.request('screen');return true}catch(e){return false}
+    if(!('wakeLock' in navigator)) return false;
+    if(wakeLock && !wakeLock.released) return true;
+    try{
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => {
+            wakeLock = null;
+            if(wakeWanted && document.visibilityState === 'visible'){
+                setTimeout(tryWakeLoop, 1000);
+            }
+        });
+        return true;
+    }catch(e){
+        return false;
+    }
 }
+
+let wakeRetryTimer = null;
+async function tryWakeLoop(){
+    if(!wakeWanted) return;
+    if(wakeLock && !wakeLock.released) return;
+    if(document.visibilityState !== 'visible') return;
+    const ok = await reqWake();
+    if(!ok){
+        clearTimeout(wakeRetryTimer);
+        wakeRetryTimer = setTimeout(tryWakeLoop, 1000);
+    }else{
+        updateWakeBtn(true);
+    }
+}
+
+function updateWakeBtn(on){
+    const btn = document.getElementById('wakeBtn');
+    if(!btn) return;
+    if(on){ btn.textContent='💡 مضيئة'; btn.classList.add('active'); }
+    else  { btn.textContent='☀️ إبقاء'; btn.classList.remove('active'); }
+}
+
 async function toggleWake(){
-if(!('wakeLock' in navigator)){alert('⚠️ غير مدعوم في هذا المتصفح');return}
-const btn=document.getElementById('wakeBtn');
-if(wakeWanted){
-wakeWanted=false;localStorage.setItem('wakeLockWanted','false');
-if(wakeLock){try{await wakeLock.release()}catch(e){}wakeLock=null}
-if(btn){btn.textContent='☀️ إبقاء';btn.classList.remove('active')}
-toast('تم الإيقاف','info',2000);
-}else{
-wakeWanted=true;localStorage.setItem('wakeLockWanted','true');
-const ok=await reqWake();
-if(ok){if(btn){btn.textContent='💡 مضيئة';btn.classList.add('active')}toast('تم التفعيل ☀️','info',2000)}
-else{wakeWanted=false;localStorage.setItem('wakeLockWanted','false');alert('❌ تعذّر تفعيل الإبقاء')}
+    if(!('wakeLock' in navigator)){ alert('⚠️ غير مدعوم في هذا المتصفح'); return; }
+    if(wakeWanted){
+        wakeWanted = false;
+        localStorage.setItem('wakeLockWanted','false');
+        clearTimeout(wakeRetryTimer);
+        if(wakeLock){ try{ await wakeLock.release(); }catch(e){} wakeLock = null; }
+        updateWakeBtn(false);
+        toast('تم الإيقاف','info',2000);
+    }else{
+        wakeWanted = true;
+        localStorage.setItem('wakeLockWanted','true');
+        const ok = await reqWake();
+        if(ok){
+            updateWakeBtn(true);
+            toast('تم التفعيل ☀️','info',2000);
+        }else{
+            updateWakeBtn(true);
+            toast('سيتم التفعيل عند أول لمسة','info',2000);
+            tryWakeLoop();
+        }
+    }
 }
-}
-document.addEventListener('visibilitychange',async()=>{
-if(document.visibilityState==='visible'&&wakeWanted)await reqWake();
+
+document.addEventListener('visibilitychange', async () => {
+    if(document.visibilityState === 'visible' && wakeWanted){
+        const ok = await reqWake();
+        if(ok) updateWakeBtn(true);
+        else tryWakeLoop();
+    }
 });
-if(wakeWanted){const btn=document.getElementById('wakeBtn');if(btn){btn.textContent='💡 مضيئة';btn.classList.add('active')}reqWake();}
-// ✅ إعادة المحاولة عند أول تفاعل من المستخدم إذا فشل التفعيل التلقائي
-document.addEventListener('click', async function initWakeOnce(){
-    if(wakeWanted && !wakeLock){ await reqWake(); }
-    document.removeEventListener('click', initWakeOnce);
-}, { once: true });
+
+['click','touchstart','keydown','scroll'].forEach(evt=>{
+    document.addEventListener(evt, async () => {
+        if(wakeWanted && (!wakeLock || wakeLock.released)){
+            const ok = await reqWake();
+            if(ok) updateWakeBtn(true);
+        }
+    }, { passive: true });
+});
+
+if(wakeWanted){
+    updateWakeBtn(true);
+    reqWake().then(ok => {
+        if(ok) updateWakeBtn(true);
+        else tryWakeLoop();
+    });
+}
 
 // ============ النوافذ ============
 function openModal(id){
@@ -1324,4 +1383,272 @@ hijriDay=String(hijriDay).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d
 hijriMonthNum=String(hijriMonthNum).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 hijriYear=String(hijriYear).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const mNum=parseInt(hijriMonthNum);
-if(!isNaN(mNum)&&mNum>=1&&mNum<=12)
+if(!isNaN(mNum)&&mNum>=1&&mNum<=12){
+hijriMonth=HIJRI_MONTHS[mNum-1];
+}else{
+try{
+const arMonth=new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura',{month:'long'}).format(now);
+const clean=arMonth.replace(/[^\u0600-\u06FF\s]/g,'').trim();
+const idx=HIJRI_MONTHS.findIndex(m=>clean.includes(m)||m.includes(clean));
+if(idx>=0){hijriMonth=HIJRI_MONTHS[idx];hijriMonthNum=String(idx+1);}
+else{hijriMonth=clean||'—';hijriMonthNum='—';}
+}catch(e2){hijriMonth='—';hijriMonthNum='—';}
+}
+try{
+hijriWeekDay=new Intl.DateTimeFormat('ar-EG',{weekday:'long'}).format(now);
+}catch(e3){}
+}catch(e){
+console.warn('Hijri calc error:',e);
+hijriMonth='—';hijriMonthNum='—';
+}
+
+el.innerHTML=`
+<div class="time-display">
+<div style="font-size:.9rem;color:var(--ink2);font-weight:700">⏰ التوقيت الحالي</div>
+<div class="time-big">${hours}<span class="time-sec">:${minutes}</span><span style="font-size:1.5rem">:${seconds}</span></div>
+<div style="font-size:.85rem;color:var(--ink2)">${weekDay}</div>
+</div>
+<div class="date-box">
+<div class="lbl">🌙 التاريخ الهجري</div>
+<div class="val">${hijriDay} ${hijriMonth} ${hijriYear} هـ</div>
+<div class="num">الشهر رقم ${hijriMonthNum} - ${hijriWeekDay}</div>
+</div>
+<div class="date-box">
+<div class="lbl">☀️ التاريخ الميلادي</div>
+<div class="val">${gregDay} ${shamiMonth} ${gregYear} م</div>
+<div class="num">الشهر رقم ${gregMonthNum} - ${weekDays[now.getDay()]}</div>
+</div>
+`;
+}
+
+// ============ قسم الصلاة ============
+const RAD=Math.PI/180,DEG=180/Math.PI;
+const METHODS={13:{name:'رئاسة الشؤون الدينية التركية',fajr:18,isha:17},3:{name:'رابطة العالم الإسلامي',fajr:18,isha:17},2:{name:'ISNA',fajr:15,isha:15},4:{name:'أم القرى',fajr:18.5,ishaMin:90},5:{name:'الهيئة المصرية',fajr:19.5,isha:17.5},1:{name:'كراتشي',fajr:18,isha:18}};
+let method=13;
+try{const m=localStorage.getItem('prayerMethod');if(m)method=parseInt(m)}catch(e){}
+
+function julian(y,m,d){if(m<=2){y-=1;m+=12}const A=Math.floor(y/100);const B=2-A+Math.floor(A/4);return Math.floor(365.25*(y+4716))+Math.floor(30.6001*(m+1))+d+B-1524.5}
+function sunPos(jd){const D=jd-2451545;const g=(357.529+0.98560028*D)%360;const q=(280.459+0.98564736*D)%360;const L=(q+1.915*Math.sin(g*RAD)+0.02*Math.sin(2*g*RAD))%360;const e=23.439-0.00000036*D;const RA=Math.atan2(Math.cos(e*RAD)*Math.sin(L*RAD),Math.cos(L*RAD))*DEG/15;const decl=Math.asin(Math.sin(e*RAD)*Math.sin(L*RAD))*DEG;let EqT=q/15-((RA+24)%24);if(EqT>1)EqT-=24;else if(EqT<-1)EqT+=24;return{decl,EqT}}
+function computePrayers(lat,lng,date,tz,mk){
+const m=METHODS[mk]||METHODS[13];
+const jd=julian(date.getFullYear(),date.getMonth()+1,date.getDate())-lng/(15*24);
+const sp=sunPos(jd);const decl=sp.decl,EqT=sp.EqT;
+const noon=12-EqT-lng/15+tz;
+function hAngle(alt){const cosH=(Math.sin(alt*RAD)-Math.sin(lat*RAD)*Math.sin(decl*RAD))/(Math.cos(lat*RAD)*Math.cos(decl*RAD));if(cosH>1||cosH<-1)return null;return Math.acos(cosH)*DEG/15}
+function asrAlt(f){const t=f+Math.tan(Math.abs(lat-decl)*RAD);return Math.atan(1/t)*DEG}
+function mkT(h){if(h===null||isNaN(h))return null;const d=new Date(date.getFullYear(),date.getMonth(),date.getDate());d.setSeconds(Math.round(h*3600));return d}
+const res={};
+const fT=hAngle(-m.fajr),srT=hAngle(-0.833),asrT=hAngle(asrAlt(1));
+res.fajr=mkT(fT===null?null:noon-fT);
+res.sunrise=mkT(srT===null?null:noon-srT);
+res.dhuhr=mkT(noon+1/60);
+res.asr=mkT(asrT===null?null:noon+asrT);
+res.maghrib=mkT(srT===null?null:noon+srT+1/60);
+if(m.ishaMin&&srT!==null){const d=new Date(date.getFullYear(),date.getMonth(),date.getDate());d.setSeconds(Math.round((noon+srT+m.ishaMin/60)*3600));res.isha=d}
+else{const iT=hAngle(-m.isha);res.isha=mkT(iT===null?null:noon+iT)}
+return res;
+}
+function fmt(d){if(!d)return'—';return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+function hijri(d){try{return new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura',{day:'numeric',month:'long',year:'numeric'}).format(d)}catch(e){return''}}
+function greg(d){try{return new Intl.DateTimeFormat('ar-EG',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(d)}catch(e){return d.toLocaleDateString()}}
+
+function loadPrayers(){
+if(!userLoc)return;
+const now=new Date();
+const tz=-now.getTimezoneOffset()/60;
+const times=computePrayers(userLoc.lat,userLoc.lng,now,tz,method);
+renderPrayers(times);
+if(window._pi)clearInterval(window._pi);
+window._pi=setInterval(()=>renderPrayers(times),1000);
+}
+function renderPrayers(times){
+const c=document.getElementById('prayerC');if(!c)return;
+const now=new Date();
+const list=[
+{k:'fajr',n:'الفجر',i:'🌅',t:times.fajr},
+{k:'sunrise',n:'الشروق',i:'☀️',t:times.sunrise,skip:true},
+{k:'dhuhr',n:'الظهر',i:'🌞',t:times.dhuhr},
+{k:'asr',n:'العصر',i:'🌤️',t:times.asr},
+{k:'maghrib',n:'المغرب',i:'🌇',t:times.maghrib},
+{k:'isha',n:'العشاء',i:'🌙',t:times.isha}
+];
+const main=list.filter(x=>!x.skip);
+let next=null;
+for(const p of main){if(p.t&&p.t>now){next=p;break}}
+let nextT=null;
+if(next)nextT=next.t;
+else{next=main[0];if(next.t)nextT=new Date(next.t.getTime()+86400000)}
+let cd='—';
+if(nextT){let diff=Math.max(0,Math.floor((nextT-now)/1000));const hh=Math.floor(diff/3600),mm=Math.floor((diff%3600)/60),ss=diff%60;cd=`بعد ${String(hh).padStart(2,'0')}:${String(mm).padStart(2,'0')}:${String(ss).padStart(2,'0')}`;}
+const opts=Object.keys(METHODS).map(k=>`<option value="${k}" ${String(k)===String(method)?'selected':''}>${METHODS[k].name}</option>`).join('');
+c.innerHTML=`
+<div class="pdate"><div class="h">🌙 ${hijri(now)}</div><div class="g">${greg(now)}</div></div>
+<div style="margin-bottom:15px;text-align:center">
+<label style="font-size:.85rem;color:var(--ink2);font-weight:700">طريقة الحساب: </label>
+<select onchange="changeMethod(this.value)" style="padding:8px 12px;border-radius:8px;border:1px solid var(--bd);background:var(--in);color:var(--ink);font-family:'Cairo',sans-serif;font-weight:700">${opts}</select>
+</div>
+<div class="pnext">
+<div class="lb">الصلاة القادمة</div>
+<div class="nm">${next.i} ${next.n}</div>
+<div class="tm">${fmt(nextT)}</div>
+<div class="cd">⏳ ${cd}</div>
+</div>
+<div class="plist">
+${list.map(p=>{const isNext=next&&p.k===next.k;const passed=p.t&&p.t<now&&!isNext;return `<div class="pitem ${isNext?'next':''} ${passed?'passed':''}"><span class="nm">${p.i} ${p.n}</span><span class="tm">${fmt(p.t)}</span></div>`;}).join('')}
+</div>
+<div class="ploc">📍 الإحداثيات: ${userLoc.lat.toFixed(4)}, ${userLoc.lng.toFixed(4)}<br><button class="pbtn" onclick="requestLocation()" style="margin-top:10px">🔄 تحديث</button></div>
+`;
+}
+function changeMethod(v){method=parseInt(v);localStorage.setItem('prayerMethod',method);loadPrayers();toast('تم التغيير','info',2000)}
+
+function openPrayer(){
+_savedScroll=window.scrollY||0;
+openModal('prayerOv');
+if(userLoc){
+if(document.getElementById('c-times').classList.contains('active'))loadPrayers();
+if(document.getElementById('c-qibla').classList.contains('active'))calcQibla();
+}
+}
+function showTab(t){
+document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+document.querySelectorAll('.tab-content').forEach(x=>x.classList.remove('active'));
+document.getElementById('tab-'+t).classList.add('active');
+document.getElementById('c-'+t).classList.add('active');
+if(t==='qibla'){
+if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission!=='function'){
+startCompass();
+}
+if(!userLoc)requestLocation();else calcQibla();
+}
+if(t==='times'){if(!userLoc)requestLocation();else loadPrayers()}
+}
+function requestLocation(){
+const c=document.getElementById('prayerC');
+const s=document.getElementById('qStatus');
+if(!navigator.geolocation){alert('⚠️ غير مدعوم');return}
+if(c)c.innerHTML='<div style="text-align:center;padding:30px"><div style="font-size:2rem">⏳</div><p>جاري التحديد...</p></div>';
+if(s)s.textContent='⏳ جاري التحديد...';
+navigator.geolocation.getCurrentPosition(
+p=>{
+userLoc={lat:p.coords.latitude,lng:p.coords.longitude};
+localStorage.setItem('userLocation',JSON.stringify(userLoc));
+loadPrayers();calcQibla();
+toast('تم تحديد موقعك 📍','info',2000);
+},
+err=>{
+let m='⚠️ تعذّر';
+if(err.code===1)m='⚠️ رفضت الإذن';
+else if(err.code===2)m='⚠️ غير متاح';
+else if(err.code===3)m='⚠️ انتهت المدة';
+if(c)c.innerHTML=`<div style="text-align:center;padding:30px"><div style="font-size:2rem">❌</div><p>${m}</p><button class="pbtn" onclick="requestLocation()" style="margin-top:15px">🔄 إعادة</button></div>`;
+if(s)s.textContent=m;
+},
+{enableHighAccuracy:true,timeout:15000,maximumAge:600000}
+);
+}
+
+// ============ اتجاه القبلة ============
+function qiblaBearing(lat,lng){
+const kLat=21.4225,kLng=39.8262;
+const phi1=lat*RAD, phi2=kLat*RAD;
+const dLng=(kLng-lng)*RAD;
+const y=Math.sin(dLng)*Math.cos(phi2);
+const x=Math.cos(phi1)*Math.sin(phi2)-Math.sin(phi1)*Math.cos(phi2)*Math.cos(dLng);
+const bearing=Math.atan2(y,x)*DEG;
+return (bearing+360)%360;
+}
+
+function calcQibla(){
+if(!userLoc)return;
+const st=document.getElementById('qStatus');
+const comp=document.getElementById('compass');
+const deg=document.getElementById('qdeg');
+const b=qiblaBearing(userLoc.lat,userLoc.lng);
+if(st)st.textContent='✅ تم التحديد — وجّه الهاتف نحو الشمال';
+if(comp)comp.style.display='block';
+if(deg)deg.textContent=`🧭 اتجاه القبلة: ${b.toFixed(1)}° من الشمال`;
+updateArrow(b);
+if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission!=='function'){
+startCompass();
+}
+window._qb=b;
+}
+
+function updateArrow(b){
+const a=document.getElementById('arrow');if(!a)return;
+let rot;
+if(devHeading===null||devHeading===undefined){
+rot=b;
+}else{
+rot=b-devHeading;
+}
+rot=((rot%360)+360)%360;
+a.style.transform=`translate(-50%,-100%) rotate(${rot}deg)`;
+}
+
+function onOrient(e){
+let h=null;
+if(typeof e.webkitCompassHeading==='number'&&!isNaN(e.webkitCompassHeading)){
+h=e.webkitCompassHeading;
+}
+else if(typeof e.alpha==='number'&&e.alpha!==null){
+h=(360-e.alpha)%360;
+}
+if(h!==null&&!isNaN(h)){
+devHeading=(h+360)%360;
+if(window._qb)updateArrow(window._qb);
+}
+}
+
+async function requestCompassPermission(){
+if(typeof DeviceOrientationEvent==='undefined')return false;
+if(typeof DeviceOrientationEvent.requestPermission==='function'){
+try{
+const perm=await DeviceOrientationEvent.requestPermission();
+return perm==='granted';
+}catch(e){
+console.warn('Compass permission error:',e);
+return false;
+}
+}
+return true;
+}
+
+async function enableCompass(){
+const btn=document.getElementById('compassBtn');
+const ok=await requestCompassPermission();
+if(!ok){
+alert('⚠️ يجب السماح بالوصول للبوصلة.\nعلى iPhone: الإعدادات → Safari → Motion & Orientation Access');
+return;
+}
+if(btn){btn.textContent='✅ البوصلة مفعّلة';btn.style.background='linear-gradient(180deg,#16a34a,#15803d)';}
+startCompass();
+if(userLoc)calcQibla();
+toast('✅ تم تفعيل البوصلة','info',2000);
+}
+
+function startCompass(){
+if(window._cs)return;
+window._cs=true;
+if('ondeviceorientationabsolute' in window){
+window.addEventListener('deviceorientationabsolute',onOrient,true);
+}
+if('ondeviceorientation' in window){
+window.addEventListener('deviceorientation',onOrient,true);
+}
+console.log('🧭 Compass listeners attached');
+}
+
+// ============ التشغيل ============
+function init(){
+populateSurah();populateSidebar();initTafsir();applyColor();loadBm();
+updateBmBar();updateProgress();updateBmCount();
+document.getElementById('searchBtn').addEventListener('click',doSearch);
+document.getElementById('q').addEventListener('keydown',e=>{if(e.key==='Enter')doSearch()});
+document.getElementById('surah').addEventListener('change',function(){updateAyahDD(this.value,'all');});
+loadData();
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+</script>
+</body>
+</html>
