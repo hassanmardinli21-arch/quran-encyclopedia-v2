@@ -625,7 +625,7 @@ let wakeLock=null,wakeWanted=false;
 let locked=false,startTime=Date.now(),_savedScroll=0;
 let userLoc=null,devHeading=null;
 let syncUserId=null,isSyncing=false,timeInterval=null;
-let tasbihState={dhikrIdx:0,count:0,target:33,total:0};
+let tasbihState={dhikrIdx:0,count:0,target:33,total:0,mode:'up'};
 const perPage=10;
 
 try{
@@ -1639,6 +1639,90 @@ if('ondeviceorientation' in window){
 window.addEventListener('deviceorientation',onOrient,true);
 }
 console.log('🧭 Compass listeners attached');
+}
+
+// ============ التشغيل ============
+
+
+// ============ المسبحة الإلكترونية ============
+function openTasbih(){
+    _savedScroll=window.scrollY||0;
+    renderTasbih();
+    openModal('tasbihOv');
+}
+
+function saveTasbihState(){
+    localStorage.setItem('tasbihState', JSON.stringify(tasbihState));
+    syncToCloud();
+}
+
+function renderTasbih(){
+    const c = document.getElementById('tasbihContent');
+    if(!c) return;
+    const d = ADHKAR[tasbihState.dhikrIdx] || ADHKAR[0];
+    const isDown = tasbihState.mode === 'down';
+    const current = isDown ? Math.max(0, tasbihState.target - tasbihState.count) : tasbihState.count;
+    const pct = Math.min(100, Math.round((tasbihState.count / tasbihState.target) * 100));
+    const done = tasbihState.count >= tasbihState.target;
+
+    c.innerHTML = `
+    <div class="tasbih-body">
+        <div class="tasbih-dhikr-tabs">
+            ${ADHKAR.map((a,i)=>`<button class="tasbih-tab ${i===tasbihState.dhikrIdx?'active':''}" onclick="switchDhikr(${i})">${a.n}</button>`).join('')}
+        </div>
+        <div class="tasbih-dhikr">${d.d}</div>
+        <div class="tasbih-fadl">${d.f}</div>
+        <div class="tasbih-counter ${done?'done':''}" onclick="incrementTasbih()">
+            <div>
+                <div class="tasbih-num">${current}</div>
+                <div class="tasbih-target">${isDown ? 'المتبقي من ' + tasbihState.target : 'من ' + tasbihState.target}</div>
+            </div>
+        </div>
+        <div class="tasbih-progress"><div class="tasbih-fill" style="width:${pct}%"></div></div>
+        <div class="tasbih-actions">
+            <button class="tasbih-switch" onclick="toggleTasbihMode()">${isDown ? '🔼 تصاعدي' : '🔽 تنازلي'}</button>
+            <button class="tasbih-reset" onclick="resetTasbih()">🔄 تصفير</button>
+        </div>
+        <div class="tasbih-total">المجموع الكلي: <strong>${tasbihState.total}</strong></div>
+    </div>
+    `;
+}
+
+function switchDhikr(i){
+    tasbihState.dhikrIdx = i;
+    tasbihState.count = 0;
+    tasbihState.target = ADHKAR[i].t;
+    saveTasbihState();
+    renderTasbih();
+}
+
+function incrementTasbih(){
+    if(tasbihState.mode === 'down' && tasbihState.count >= tasbihState.target){
+        toast('✅ اكتمل العد التنازلي','info',1500);
+        return;
+    }
+    tasbihState.count++;
+    tasbihState.total++;
+    if(tasbihState.count === tasbihState.target){
+        toast('🎉 أكملت ' + tasbihState.target + ' مرة','info',2500);
+        if(navigator.vibrate) navigator.vibrate([100,50,100]);
+    }
+    saveTasbihState();
+    renderTasbih();
+}
+
+function resetTasbih(){
+    tasbihState.count = 0;
+    saveTasbihState();
+    renderTasbih();
+    toast('تم التصفير','info',1500);
+}
+
+function toggleTasbihMode(){
+    tasbihState.mode = tasbihState.mode === 'down' ? 'up' : 'down';
+    saveTasbihState();
+    renderTasbih();
+    toast(tasbihState.mode === 'down' ? '🔽 العد التنازلي' : '🔼 العد التصاعدي','info',1500);
 }
 
 // ============ التشغيل ============
